@@ -1,0 +1,9 @@
+dist
+coverage
+node_modules
+package-lock.json
+.idea
+SPEC.md
+# Appendix A audio module is copied verbatim from SPEC.md and must never be reformatted.
+src/audio
+src/assets/fonts

@@ -1,0 +1,1156 @@
+/* Gym Timer: gym-clock look. Near-black OLED background, oversized tabular digits,
+   green work / amber rest / blue prep. No gradients, no decoration. (SPEC §8) */
+
+/* Same file, two families: the running clock blocks briefly rather than flash a fallback
+   face; the config UI swaps. The browser fetches the file once. */
+@font-face {
+  font-family: 'Gym Clock';
+  src: url('../assets/fonts/barlow-condensed-700-latin.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Gym UI';
+  src: url('../assets/fonts/barlow-condensed-700-latin.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #050505; /* near-black, OLED friendly */
+  --surface: #111111; /* config controls only */
+  --line: #262626;
+  --text: #f2f2f2;
+  --muted: #8a8a8a;
+  --work: #22c55e; /* green */
+  --rest: #f5a623; /* amber (rest and set-rest) */
+  --prep: #3b82f6; /* blue (get-ready) */
+  --danger: #ef4444; /* reset/end */
+  --on-color: #050505; /* text on coloured buttons */
+
+  --font-system:
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-ui: 'Gym UI', var(--font-system);
+  --font-clock: 'Gym Clock', var(--font-system);
+
+  --gap: 12px;
+  --pad: 16px;
+  --radius: 4px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.25;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.is-running,
+html.is-running body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.noscript {
+  padding: 24px;
+  font-family: var(--font-system);
+}
+
+/* ---- Buttons ------------------------------------------------------------------------------ */
+
+.btn {
+  min-height: 56px;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--muted);
+  padding: 0 12px;
+  margin-right: -12px;
+  border-color: transparent;
+}
+
+.btn--start {
+  width: 100%;
+  min-height: 72px;
+  border: 0;
+  background: var(--work);
+  color: var(--on-color);
+  font-size: 30px;
+  letter-spacing: 0.2em;
+}
+
+.btn--start:disabled {
+  opacity: 0.6;
+}
+
+.btn--danger {
+  border: 0;
+  background: var(--danger);
+  color: var(--on-color);
+}
+
+/* ---- Config screen ------------------------------------------------------------------------ */
+
+.config {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: calc(var(--safe-top) + 8px) calc(var(--safe-right) + var(--pad)) 0
+    calc(var(--safe-left) + var(--pad));
+}
+
+.config__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+}
+
+.config__title {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+  margin: 8px 0 4px;
+}
+
+.tab {
+  min-height: 56px;
+  padding: 0 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tab[aria-selected='true'] {
+  border-color: var(--text);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.config__panels {
+  flex: 1 0 auto;
+}
+
+.panel {
+  padding-bottom: 8px;
+}
+
+.panel__note {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px var(--gap);
+  min-height: 80px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.field__label {
+  flex: 1 1 96px;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: 56px minmax(88px, auto) 56px;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.stepper__btn {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-family: var(--font-clock);
+  font-size: 32px;
+  line-height: 1;
+}
+
+.stepper__btn:disabled {
+  color: var(--line);
+}
+
+.stepper__value {
+  font-family: var(--font-clock);
+  font-size: 38px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.segmented {
+  display: grid;
+  flex: 1 1 220px;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+}
+
+.segmented__option {
+  min-height: 56px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.segmented__option[aria-pressed='true'] {
+  border-color: var(--text);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.switch-row {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.switch-row:disabled {
+  opacity: 0.4;
+}
+
+.switch-row__label {
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 60px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--surface);
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.switch-row[aria-checked='true'] .switch {
+  border-color: var(--work);
+  background: var(--work);
+}
+
+.switch-row[aria-checked='true'] .switch::after {
+  left: 30px;
+  background: var(--on-color);
+}
+
+.preset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.preset__detail {
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.total__label {
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.total__value {
+  font-family: var(--font-clock);
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.labels {
+  display: block;
+}
+
+.labels .panel__note {
+  margin: 4px 0 8px;
+}
+
+.labels__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.labels__row {
+  display: flex;
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.labels__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-system);
+  font-size: 17px; /* >= 16px: no iOS zoom on focus */
+  font-weight: 600;
+}
+
+.labels__input::placeholder {
+  color: var(--muted);
+}
+
+.labels__remove {
+  flex: none;
+  width: 56px;
+  min-height: 56px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 28px;
+}
+
+.labels__add {
+  width: 100%;
+}
+
+.config__footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: 8px;
+  padding: 12px 0 calc(var(--safe-bottom) + var(--pad));
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+
+/* ---- Dialogs (confirm + settings sheet) --------------------------------------------------- */
+
+.dialog {
+  width: min(100% - 32px, 420px);
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.8);
+}
+
+.dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 24px;
+}
+
+.dialog__title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.dialog__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+}
+
+.dialog__actions .btn {
+  min-height: 64px;
+}
+
+.sheet {
+  margin: auto auto 0;
+  width: min(100%, 560px);
+  max-height: 100dvh;
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.sheet .dialog__body {
+  padding-bottom: calc(var(--safe-bottom) + 24px);
+}
+
+.sheet .switch-row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--gap);
+}
+
+.sheet__done {
+  margin-top: 8px;
+  min-height: 56px;
+}
+
+.volume {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: var(--gap);
+  border-bottom: 1px solid var(--line);
+}
+
+.volume__label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.volume__value {
+  font-family: var(--font-clock);
+  font-variant-numeric: tabular-nums;
+}
+
+.volume__input {
+  width: 100%;
+  height: 56px;
+  margin: 0;
+  background: transparent;
+  accent-color: var(--work);
+  appearance: none;
+  -webkit-appearance: none;
+  touch-action: pan-y;
+}
+
+.volume__input:disabled {
+  opacity: 0.4;
+}
+
+.volume__input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.volume__input::-webkit-slider-thumb {
+  width: 32px;
+  height: 32px;
+  margin-top: -13px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.volume__input::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.volume__input::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--work);
+}
+
+.volume__input::-moz-range-thumb {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+/* ---- Running screen ----------------------------------------------------------------------- */
+
+.run {
+  --phase: var(--text);
+  --digits: min(38vw, 48dvh);
+
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: 'top' 'bar' 'main' 'controls';
+  height: 100vh;
+  height: 100dvh;
+  padding: var(--safe-top) calc(var(--safe-right) + var(--pad))
+    calc(var(--safe-bottom) + var(--pad)) calc(var(--safe-left) + var(--pad));
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.run[data-tone='work'] {
+  --phase: var(--work);
+}
+
+.run[data-tone='rest'] {
+  --phase: var(--rest);
+}
+
+.run[data-tone='prep'] {
+  --phase: var(--prep);
+}
+
+.run__top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+}
+
+.run__exit {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-left: calc(-1 * var(--pad));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.run__mode {
+  color: var(--muted);
+  font-size: 17px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.run__bar {
+  grid-area: bar;
+  height: 6px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.run__bar-fill {
+  height: 100%;
+  background: var(--phase);
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.run__main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  gap: 2px;
+  padding: 8px 0;
+  text-align: center;
+}
+
+.run__phase {
+  color: var(--phase);
+  font-size: clamp(24px, 7.5vw, 44px);
+  letter-spacing: 0.22em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  /* Optical centring: the letter-spacing trails the last glyph. */
+  margin-right: -0.22em;
+}
+
+.run__digits {
+  color: var(--phase);
+  font-family: var(--font-clock);
+  font-size: var(--digits);
+  font-variant-numeric: tabular-nums;
+  line-height: 0.86;
+  white-space: nowrap;
+}
+
+/* Longer strings (mm:ss.t, h:mm:ss) shrink so they still fit the width. */
+.run__digits[data-size='m'] {
+  font-size: calc(var(--digits) * 0.74);
+}
+
+.run__digits[data-size='l'] {
+  font-size: calc(var(--digits) * 0.6);
+}
+
+.run__digits[data-size='xl'] {
+  font-size: calc(var(--digits) * 0.52);
+}
+
+.run[data-paused] .run__digits {
+  opacity: 0.5;
+}
+
+.run__info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+}
+
+.run__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 28px;
+  color: var(--text);
+  font-size: clamp(20px, 6vw, 36px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.run__meta:empty {
+  display: none;
+}
+
+.run__sublabel {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: clamp(20px, 6vw, 34px);
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.run__count {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.run__count-value {
+  font-family: var(--font-clock);
+  font-size: clamp(56px, 17vw, 120px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.run__count-label {
+  color: var(--muted);
+  font-size: clamp(18px, 5vw, 28px);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.run[data-status='completed'] .run__phase {
+  color: var(--text);
+}
+
+/* Stopwatch: digits near the top, laps fill the rest and scroll inside their own region. */
+.run[data-mode='stopwatch'] .run__main {
+  justify-content: flex-start;
+  padding-top: 4vh;
+}
+
+.run[data-mode='stopwatch'] .run__info {
+  flex: 1 1 auto;
+}
+
+.laps {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 520px;
+  min-height: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  touch-action: pan-y;
+  font-family: var(--font-clock);
+  font-variant-numeric: tabular-nums;
+}
+
+.laps__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--gap);
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: clamp(20px, 5.5vw, 30px);
+}
+
+.laps__index {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  letter-spacing: 0.1em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.laps__time {
+  text-align: right;
+}
+
+.laps__split {
+  color: var(--muted);
+  text-align: right;
+}
+
+/* ---- Running controls --------------------------------------------------------------------- */
+
+.run__controls {
+  grid-area: controls;
+  display: grid;
+  gap: var(--gap);
+  padding-top: var(--gap);
+}
+
+.ctl {
+  min-width: 0;
+  min-height: 64px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: clamp(18px, 5vw, 26px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.ctl:disabled {
+  color: var(--line);
+}
+
+.ctl--start {
+  min-height: 88px;
+  border: 0;
+  background: var(--work);
+  color: var(--on-color);
+  font-size: clamp(26px, 8vw, 36px);
+  letter-spacing: 0.2em;
+}
+
+.ctl--pause {
+  min-height: 80px;
+}
+
+.ctl--pause.is-paused {
+  border-color: var(--work);
+  color: var(--work);
+}
+
+.ctl--lap {
+  min-height: 80px;
+  border-color: var(--text);
+  font-size: clamp(22px, 6.5vw, 32px);
+}
+
+.ctl--plus {
+  min-height: max(120px, 20dvh);
+  border: 2px solid var(--work);
+  color: var(--work);
+  font-size: clamp(30px, 10vw, 52px);
+  letter-spacing: 0.1em;
+}
+
+.ctl--plus:disabled {
+  border-color: var(--line);
+}
+
+.ctl--minus {
+  font-size: clamp(24px, 7vw, 34px);
+}
+
+.hold {
+  position: relative;
+  overflow: hidden;
+  border-color: rgb(239 68 68 / 0.45);
+  color: var(--danger);
+  font-size: clamp(15px, 4.2vw, 20px);
+  letter-spacing: 0.1em;
+  touch-action: none;
+}
+
+.hold__fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(239 68 68 / 0.35);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.hold.is-holding .hold__fill {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms, 1000ms) linear;
+}
+
+.hold__label {
+  position: relative;
+}
+
+/* Portrait placement per mode/state. */
+.run__controls[data-state='idle'] {
+  grid-template-columns: 1fr;
+}
+
+.run[data-mode='emom'] .run__controls[data-state='active'],
+.run[data-mode='intervals'] .run__controls[data-state='active'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-areas: 'reset pause';
+}
+
+.run[data-mode='stopwatch'] .run__controls[data-state='active'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'lap pause' 'reset finish';
+}
+
+.run[data-mode='amrap'] .run__controls[data-state='active'] {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'plus plus plus' 'minus reset pause';
+}
+
+.run[data-mode='amrap'] .run__controls[data-state='done'] {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 2fr);
+  grid-template-areas: 'plus plus' 'minus reset';
+}
+
+.run__controls[data-state='active'] .ctl--pause,
+.run__controls[data-state='done'] .ctl--pause {
+  grid-area: pause;
+}
+
+.run__controls[data-state='active'] .ctl--reset,
+.run[data-mode='amrap'] .run__controls[data-state='done'] .ctl--reset {
+  grid-area: reset;
+}
+
+.ctl--lap {
+  grid-area: lap;
+}
+
+.ctl--finish {
+  grid-area: finish;
+}
+
+.ctl--plus {
+  grid-area: plus;
+}
+
+.ctl--minus {
+  grid-area: minus;
+}
+
+.run__controls[data-state='done'] .ctl--reset {
+  min-height: 72px;
+}
+
+/* Landscape: digits take the left ~70%, controls stack on the right. Phone landscape is
+   short, so the phase label moves into the header row and the digits (at most
+   min(30vw, 70dvh)) are also capped by the height left after each mode's info block. */
+@media (orientation: landscape) {
+  .run {
+    --info-h: 11dvh;
+    --digits-room: calc(
+      100dvh - var(--safe-top) - var(--safe-bottom) - var(--pad) - 64px - 6px - var(--info-h)
+    );
+    --digits: min(30vw, 70dvh, calc(var(--digits-room) / 0.86));
+
+    grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+    /* Spacer rows above and below keep digits + info centred as one group. */
+    grid-template-rows: 64px 6px minmax(0, 1fr) auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'top controls'
+      'bar controls'
+      '. controls'
+      'digits controls'
+      'info controls'
+      '. controls';
+    column-gap: 24px;
+  }
+
+  .run[data-mode='emom'] {
+    --info-h: 20dvh;
+  }
+
+  .run[data-mode='amrap'] {
+    --info-h: 17dvh;
+  }
+
+  .run[data-mode='stopwatch'] {
+    --info-h: 27dvh;
+  }
+
+  .run__main,
+  .run[data-mode='stopwatch'] .run__main {
+    display: contents;
+  }
+
+  .run__phase {
+    grid-area: top;
+    place-self: center;
+    margin-left: 0.22em;
+    font-size: min(5vw, 8dvh, 44px);
+    pointer-events: none;
+  }
+
+  .run__digits {
+    grid-area: digits;
+    place-self: center;
+  }
+
+  .run__info,
+  .run[data-mode='stopwatch'] .run__info {
+    grid-area: info;
+    flex: none;
+    padding-bottom: 4px;
+  }
+
+  .run__meta,
+  .run__sublabel {
+    font-size: min(5.5vw, 7.5dvh);
+    line-height: 1.15;
+  }
+
+  .run__count-value {
+    font-size: min(12vw, 13dvh);
+  }
+
+  .run__count-label {
+    font-size: min(4vw, 6dvh);
+  }
+
+  .run[data-mode='stopwatch'] .laps {
+    flex: none;
+    max-height: 24dvh;
+    margin-top: 4px;
+  }
+
+  .run[data-mode='stopwatch'][data-status='completed'] .laps {
+    max-height: 15dvh;
+  }
+
+  .laps__row {
+    padding: 4px;
+    font-size: min(4.5vw, 6dvh);
+  }
+
+  /* Controls stack in the right column; rows are sized to fit a short landscape phone. */
+  .run__controls {
+    align-content: center;
+    padding: 8px 0 0;
+  }
+
+  .run[data-mode='emom'] .run__controls[data-state='active'],
+  .run[data-mode='intervals'] .run__controls[data-state='active'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'pause' 'reset';
+  }
+
+  .run[data-mode='stopwatch'] .run__controls[data-state='active'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'lap' 'pause' 'finish' 'reset';
+  }
+
+  .run[data-mode='amrap'] .run__controls[data-state='active'] {
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
+    grid-template-rows: minmax(96px, 40dvh) auto auto;
+    grid-template-areas: 'plus plus' 'minus reset' 'pause pause';
+  }
+
+  .run[data-mode='amrap'] .run__controls[data-state='done'] {
+    grid-template-rows: minmax(96px, 40dvh) auto;
+  }
+
+  .ctl--plus {
+    min-height: 96px;
+  }
+
+  .ctl--pause,
+  .ctl--lap,
+  .ctl--start {
+    min-height: 64px;
+  }
+}
+
+/* ---- Flash overlay ------------------------------------------------------------------------ */
+
+.flash {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flash--work {
+  background: var(--work);
+}
+
+.flash--rest {
+  background: var(--rest);
+}
+
+.flash--prep {
+  background: var(--prep);
+}
+
+.flash--white {
+  background: #ffffff;
+}
+
+/* Motion is limited to the flash, the hold fill and the progress bar. The bar's smooth
+   per-frame motion is quantised to whole seconds in JS under reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .run__bar-fill {
+    will-change: auto;
+  }
+}
