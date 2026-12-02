@@ -52,6 +52,11 @@ Or from the CLI: `npx vercel` (preview) and `npx vercel --prod`.
     publish = "dist"
   ```
 
+### Cloudflare Pages
+
+- Connect the repository in Cloudflare Pages and set the build command to `npm run build` and the build output directory to `dist`.
+- The build needs Node.js 20.19+ (see `engines` in `package.json`).
+
 ### GitHub Pages
 
 The relative `base` means no extra configuration is needed for `https://<user>.github.io/<repo>/`.
