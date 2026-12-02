@@ -111,6 +111,7 @@ scripts/      verify-dist.mjs (bundle budget + grep checks)
 - All time comes from an injected `Clock`. `SystemClock` uses `Date.now()` with a monotonic guard. `performance.now()` is avoided because it stops while iOS sleeps.
 - The engine stores an `anchorMs` (the clock time of timeline offset 0) and derives everything from `offset = now − anchorMs`.
 - Pausing freezes the offset, and resuming re-anchors, so there is no drift. Render frequency never affects elapsed time.
+- ◀ PREV / NEXT ▶ (EMOM, Intervals; `←` / `→` on desktop) only move the offset: they re-anchor (or set the paused offset) to the start of a round's work and restart alert bookkeeping there, so skipped beeps never fire and a repeated round beeps again.
 - `buildSchedule(config)` turns a config into a timeline of segments (get-ready, work, rest, set-rest). `view(state, now)` is a pure projection the UI renders every animation frame.
 
 **Alerts.**

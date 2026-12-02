@@ -910,6 +910,23 @@ button:disabled {
   font-size: clamp(24px, 7vw, 34px);
 }
 
+/* ◀ PREV / NEXT ▶ flank PAUSE: a smaller, tighter label so three fit across a narrow phone. */
+.ctl--nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  font-size: clamp(16px, 4.6vw, 22px);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.ctl__icon {
+  flex: none;
+  width: 0.6em;
+  height: 0.72em;
+}
+
 .hold {
   position: relative;
   overflow: hidden;
@@ -944,8 +961,8 @@ button:disabled {
 
 .run[data-mode='emom'] .run__controls[data-state='active'],
 .run[data-mode='intervals'] .run__controls[data-state='active'] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  grid-template-areas: 'reset pause';
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-areas: 'prev pause next' 'reset reset reset';
 }
 
 .run[data-mode='stopwatch'] .run__controls[data-state='active'] {
@@ -987,6 +1004,14 @@ button:disabled {
 
 .ctl--minus {
   grid-area: minus;
+}
+
+.ctl--prev {
+  grid-area: prev;
+}
+
+.ctl--next {
+  grid-area: next;
 }
 
 .run__controls[data-state='done'] .ctl--reset {
@@ -1089,10 +1114,15 @@ button:disabled {
     padding: 8px 0 0;
   }
 
+  /* Three across does not fit the ~30% column: PAUSE, then PREV | NEXT, then reset. */
   .run[data-mode='emom'] .run__controls[data-state='active'],
   .run[data-mode='intervals'] .run__controls[data-state='active'] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'pause' 'reset';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'pause pause' 'prev next' 'reset reset';
+  }
+
+  .ctl--nav {
+    font-size: clamp(15px, 2.6vw, 20px);
   }
 
   .run[data-mode='stopwatch'] .run__controls[data-state='active'] {

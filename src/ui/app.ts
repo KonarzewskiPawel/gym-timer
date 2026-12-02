@@ -8,9 +8,12 @@ import {
   pause,
   reset,
   resume,
+  skipNext,
+  skipPrev,
   start,
   tick,
   view,
+  type TickResult,
 } from '../engine/engine';
 import type { ModeConfig, TimerState, TimerStatus } from '../engine/types';
 import type { ConfigMap, Settings } from '../modes/defaults';
@@ -22,7 +25,7 @@ import { browserWakeLock, createWakeLock } from '../platform/wakeLock';
 import { createConfigScreen } from './configScreen';
 import { createConfirmDialog } from './confirmDialog';
 import { createRunningScreen } from './runningScreen';
-import { announcement } from './runningModel';
+import { announcement, jumpAnnouncement } from './runningModel';
 import { createSettingsSheet } from './settingsSheet';
 
 /** Screen routing (config <-> running) and the glue between engine, platform and UI. */
@@ -31,6 +34,8 @@ const TICK_MS = 100;
 /** iOS can leave `resume()` pending forever after an interruption; never block Start on it. */
 const UNLOCK_TIMEOUT_MS = 1000;
 const HISTORY_MARK = 'gymtimer-running';
+/** Prev/Next taps within this long after a jump are ignored: a fast double tap skips one round. */
+const JUMP_LOCK_MS = 300;
 
 type Screen = 'config' | 'running';
 
@@ -55,6 +60,7 @@ export function startApp(root: HTMLElement, clock: Clock = new SystemClock()): v
   let tickHandle: number | undefined;
   let frameHandle: number | undefined;
   let starting = false;
+  let lastJumpAt = Number.NEGATIVE_INFINITY;
 
   const wakeLock = createWakeLock(browserWakeLock, () => isDocumentVisible(document));
   const confirmDialog = createConfirmDialog(root);
@@ -77,6 +83,8 @@ export function startApp(root: HTMLElement, clock: Clock = new SystemClock()): v
     onLap: () => command((t) => lap(t, clock.now())),
     onFinish: () => command((t) => finish(t, clock.now())),
     onRounds: (delta) => command((t) => adjustRounds(t, delta)),
+    onPrev: () => jump(skipPrev),
+    onNext: () => jump(skipNext),
   });
   const output = createAlertOutput({ beeper, flash: running.flash, settings: () => settings });
 
@@ -145,6 +153,24 @@ export function startApp(root: HTMLElement, clock: Clock = new SystemClock()): v
     command((t) => (t.status === 'paused' ? resume(t, now) : pause(t, now)));
   }
 
+  /** Prev/Next (EMOM, Intervals): moves the timeline silently (no beep, no flash), announces the round. */
+  function jump(skip: (state: TimerState, now: number) => TickResult): void {
+    if (!timer || clock.now() - lastJumpAt < JUMP_LOCK_MS) return;
+    // A tap is a user gesture: a good moment to recover an interrupted audio context.
+    void beeper.ensureRunning();
+    // Reconcile first, so the jump starts from the round the screen shows.
+    if (isActive(timer.status)) onTick();
+    if (!timer) return;
+    const prev = timer;
+    const now = clock.now();
+    const result = skip(timer, now);
+    if (result.state === prev) return;
+    timer = result.state;
+    lastJumpAt = now;
+    output.play(result.alerts);
+    onTimerChanged(prev, jumpAnnouncement(view(timer, now), timer.config));
+  }
+
   function onTick(): void {
     if (!timer) return;
     const prev = timer;
@@ -156,8 +182,11 @@ export function startApp(root: HTMLElement, clock: Clock = new SystemClock()): v
     }
   }
 
-  /** Keeps loops, wake lock, announcements and the rendered screen in step with the state. */
-  function onTimerChanged(prev: TimerState | null): void {
+  /**
+   * Keeps loops, wake lock, announcements and the rendered screen in step with the state.
+   * `announceText` replaces the automatic phase-change announcement (used after a jump).
+   */
+  function onTimerChanged(prev: TimerState | null, announceText?: string): void {
     if (!timer) return;
     const status = timer.status;
 
@@ -175,7 +204,9 @@ export function startApp(root: HTMLElement, clock: Clock = new SystemClock()): v
       prev === null ||
       prev.segmentIndex !== timer.segmentIndex ||
       (prev.status !== status && (status === 'completed' || prev.status === 'idle'));
-    if (status !== 'idle' && status !== 'paused' && phaseChanged) {
+    if (announceText !== undefined) {
+      running.announce(announceText);
+    } else if (status !== 'idle' && status !== 'paused' && phaseChanged) {
       running.announce(announcement(view(timer, clock.now()), timer.config));
     }
     if (status === 'idle') running.cancelHold();
@@ -291,6 +322,14 @@ export function startApp(root: HTMLElement, clock: Clock = new SystemClock()): v
       case '-':
       case '_':
         command((t) => adjustRounds(t, -1));
+        break;
+      case 'ArrowLeft':
+        event.preventDefault();
+        if (!event.repeat) jump(skipPrev);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        if (!event.repeat) jump(skipNext);
         break;
     }
   });

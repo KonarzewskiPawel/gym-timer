@@ -172,6 +172,121 @@ export function adjustRounds(state: TimerState, delta: number): TimerState {
   return amrapRounds === state.amrapRounds ? state : { ...state, amrapRounds };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Round navigation (EMOM and Intervals)
+// ---------------------------------------------------------------------------------------------
+
+/** Where navigation stands: schedule indexes of every round's work segment, and the current one. */
+interface RoundPosition {
+  workIndexes: number[];
+  /** Index into `workIndexes`; -1 during get-ready. */
+  current: number;
+}
+
+/**
+ * The state's timeline offset if Prev/Next may act on it, else null: EMOM or Intervals, begun and
+ * not over. An active timeline that has already ended (before the tick notices) is not navigable;
+ * the next tick completes it, as with `pause`.
+ */
+function navigableOffset(state: TimerState, now: number): number | null {
+  if (state.config.mode !== 'emom' && state.config.mode !== 'intervals') return null;
+  if (state.status === 'paused') return state.pausedOffsetMs;
+  if (!isActive(state.status)) return null;
+  const offset = offsetAt(state, now);
+  return liveStatus(state, offset) === 'completed' ? null : offset;
+}
+
+/**
+ * A round starts at its work segment; a rest or set-rest belongs to the round before it. Rounds
+ * are counted across the whole workout, so navigation crosses set boundaries.
+ */
+function roundPosition(state: TimerState, offset: number): RoundPosition {
+  const segmentIndex = segmentIndexAt(state.schedule, offset);
+  const workIndexes: number[] = [];
+  let current = -1;
+  state.schedule.forEach((segment, index) => {
+    if (segment.phase !== 'work') return;
+    workIndexes.push(index);
+    if (index <= segmentIndex) current = workIndexes.length - 1;
+  });
+  return { workIndexes, current };
+}
+
+/**
+ * Moves the timeline to the start of segment `index` (always a work segment) with its full
+ * time remaining. Only the position changes: running re-anchors, paused stays paused there,
+ * preparing becomes running. Alert bookkeeping restarts at the target, so the skipped part never
+ * fires and a repeated round fires again. A jump is silent: it emits no alert, and the boundary
+ * point at the target is excluded from the next tick's (target, offset] window, so it never
+ * fires either.
+ */
+function jumpTo(state: TimerState, now: number, index: number): TickResult {
+  const segment = state.schedule[index];
+  if (!segment) return { state, alerts: [] };
+  const target = segment.startMs;
+  const moved = {
+    ...state,
+    segmentIndex: index,
+    phase: segment.phase,
+    lastProcessedOffsetMs: target,
+  };
+  const next: TimerState =
+    state.status === 'paused'
+      ? { ...moved, pausedOffsetMs: target, pausedFrom: 'running' }
+      : { ...moved, status: 'running', anchorMs: now - target };
+  return { state: next, alerts: [] };
+}
+
+/**
+ * Next on the last round: the workout ends now, as if the timeline had reached its end. Silent
+ * like every jump; `completionFired` is set so `complete` can never fire later.
+ */
+function completeByJump(state: TimerState): TickResult {
+  if (state.totalMs === null) return { state, alerts: [] };
+  const endOffsetMs = state.totalMs;
+  const segmentIndex = segmentIndexAt(state.schedule, endOffsetMs);
+  return {
+    state: {
+      ...state,
+      status: 'completed',
+      phase: phaseAt(state, segmentIndex),
+      segmentIndex,
+      endOffsetMs,
+      pausedOffsetMs: null,
+      pausedFrom: null,
+      lastProcessedOffsetMs: endOffsetMs,
+      completionFired: true,
+    },
+    alerts: [],
+  };
+}
+
+/**
+ * EMOM/Intervals: skip the rest of the current round and start the next one from its beginning.
+ * From get-ready it starts round 1; on the last round it completes the workout. Allowed while
+ * preparing, running or paused (a paused timer stays paused at the target).
+ */
+export function skipNext(state: TimerState, now: number): TickResult {
+  const offset = navigableOffset(state, now);
+  if (offset === null) return { state, alerts: [] };
+  const { workIndexes, current } = roundPosition(state, offset);
+  const target = workIndexes[current + 1];
+  return target === undefined ? completeByJump(state) : jumpTo(state, now, target);
+}
+
+/**
+ * EMOM/Intervals: restart the previous round from its beginning (round 1 restarts itself).
+ * No effect during get-ready. A paused timer stays paused at the target.
+ */
+export function skipPrev(state: TimerState, now: number): TickResult {
+  const offset = navigableOffset(state, now);
+  if (offset === null) return { state, alerts: [] };
+  const { workIndexes, current } = roundPosition(state, offset);
+  if (current < 0) return { state, alerts: [] };
+  const target = workIndexes[Math.max(0, current - 1)];
+  return target === undefined ? { state, alerts: [] } : jumpTo(state, now, target);
+}
+
 /**
  * Advances the lifecycle to `now` and returns the alerts that should fire. Collects alert
  * points in (lastProcessedOffsetMs, offset], dropping stale ones (missed beeps are never

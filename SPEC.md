@@ -213,13 +213,28 @@ interface TimerView {
 
 ### 5.5 Commands (pure functions returning new state)
 
-`start(state, now)`, `pause(state, now)`, `resume(state, now)`, `reset(state)`, `lap(state, now)`, `finish(state, now)` (stopwatch only), `adjustRounds(state, delta)` (AMRAP), and `tick(state, now): { state, alerts: Alert[] }`.
+`start(state, now)`, `pause(state, now)`, `resume(state, now)`, `reset(state)`, `lap(state, now)`, `finish(state, now)` (stopwatch only), `adjustRounds(state, delta)` (AMRAP), `skipNext(state, now)` and `skipPrev(state, now)` (EMOM and Intervals), and `tick(state, now): { state, alerts: Alert[] }`. `skipNext` and `skipPrev` also return `{ state, alerts }`.
 
 Rules:
 - `pause` is valid in `preparing` and `running`. `resume` is valid only in `paused`. Invalid commands return the state unchanged (they don't throw).
 - `reset` clears laps, the round counter, the anchor, pause data and alert bookkeeping, and **preserves the config**.
 - `adjustRounds` never takes the counter below **0**. It is allowed in `running`, `paused` and `completed` (to correct a miscount before reading the result).
 - When the offset reaches the end of the timeline, `tick` sets the status to `completed` and freezes the view at the final values (`remainingMs = 0`).
+
+**Round navigation (`skipNext` / `skipPrev`, EMOM and Intervals only):**
+- A **round** starts at its `work` segment. A `rest` belongs to the round before it, and a `set-rest` belongs to the last round of the set it follows. Rounds are counted across the whole workout, so navigation crosses set boundaries. The current round is worked out from the clock offset, like every other command.
+- The target of a jump is always the **start of a work segment**, with the full interval time remaining.
+- `skipNext`: from get-ready → round 1. From round N (its work or its rest) → round N+1. From the last round (its work, or the final rest if enabled) → `completed`. From a set-rest → round 1 of the next set, so the set-rest is skipped.
+- `skipPrev`: from round N > 1 → round N−1. From round 1 → round 1 restarts. During get-ready → no change. From a set-rest → the round before the set's last round (the same rule as a rest).
+- Valid in `preparing`, `running` and `paused`. Anything else (another mode, `idle`, `completed`, or a timeline that has already ended before the tick notices) returns the state unchanged with no alerts.
+- A jump changes only the timeline position:
+  - running: `anchorMs = now − target`
+  - paused: `pausedOffsetMs = target`, and the timer **stays paused** (`pausedFrom` becomes `running`)
+  - preparing → Next: moves to round 1 and the status becomes `running`
+- A jump sets `lastProcessedOffsetMs = target`. Countdown and transition alerts for the skipped part never fire. After a backward jump, the repeated round's alerts fire again at their normal offsets.
+- A jump is **silent**: it emits no alert (no beep, no flash), whether running, paused or preparing. The boundary transition at the target doesn't fire either. A jump that completes the workout is silent too: it sets `completionFired` (so `complete` never fires later) and sets `endOffsetMs` to the timeline end. The screen itself changes at once, and the live region announces the new round.
+- Workout elapsed time stays derived from the offset, so skipped time counts as passed and a rewound round counts again. The completed screen shows the planned total.
+- Laps, AMRAP rounds and the config are not affected.
 
 ### 5.6 Schedule builder (`buildSchedule`)
 
@@ -252,6 +267,7 @@ The stopwatch work segment is open-ended, so it has no points (only its get-read
 - Emit at most one alert of each kind per tick (the latest one).
 - `complete` fires **at most once** (`completionFired` flag). If completion happened while the tab was suspended and the point is stale, the screen shows the completed state silently.
 - Pausing doesn't create or skip points, because the offset is frozen. Resuming continues from the same offset.
+- A Prev/Next jump moves `lastProcessedOffsetMs` to the target (§5.5). The window is half-open, so the boundary point at the target never fires and the jump stays silent.
 - On `reset`, all alert bookkeeping is cleared.
 
 **Output mapping** (`platform/alertOutput.ts`, outside the engine):
@@ -300,6 +316,7 @@ All numeric inputs use a big **stepper** (− value +), with press-and-hold auto
 - Each round counts down from the interval to **00:00** by default (`display: 'countdown'`). The *count-up* option shows 00:00 → interval instead.
 - The next round starts automatically. The screen shows `ROUND X / Y` and the round's label when set.
 - Countdown beeps sound at the end of each minute, and a transition beep at each boundary.
+- **◀ PREV / NEXT ▶** restart the previous round, or skip to the next one, from the start of its interval (§5.5). Next on the last round ends the workout.
 
 ### 6.3 AMRAP
 - Counts down from the cap to 00:00, then completes.
@@ -310,6 +327,7 @@ All numeric inputs use a big **stepper** (− value +), with press-and-hold auto
 - A one-tap **Tabata** preset fills in 20 / 10 / 8 rounds / 1 set / final rest on. All fields stay editable afterwards.
 - The screen shows the phase (WORK / REST / SET REST), the time remaining, `ROUND X / Y` and, when sets > 1, `SET A / B`.
 - The config screen shows the computed **total duration** (excluding get-ready) live.
+- **◀ PREV / NEXT ▶** move between rounds (§5.5). A round's rest goes with it. Navigation crosses sets, and Next from round R or its set-rest skips the set-rest.
 
 ---
 
@@ -335,6 +353,18 @@ All numeric inputs use a big **stepper** (− value +), with press-and-hold auto
 | Returning from a suspended or backgrounded tab | Jumps to the correct current phase. Missed beeps are not replayed |
 | Completion alert | Fires at most once (silently skipped if it is stale) |
 | Wake lock | Acquired on start. Held while `preparing` / `running` / `paused`. Re-acquired on visible. **Released on completion, reset and exit** |
+| Prev / Next (EMOM, Intervals only) | Each jump lands on the start of a round's work segment with the full time left |
+| Prev in round N > 1 (work or its rest) | Restarts round N−1 |
+| Prev in round 1 | Restarts round 1 |
+| Prev during get-ready | Disabled (visible, dimmed). No change |
+| Next in round N (work or its rest) | Starts round N+1 |
+| Next during get-ready | Skips get-ready and starts round 1 |
+| Next on the last round (work, or the final rest) | Ends the workout: the completed screen, silently (no completion alert) |
+| Prev / Next from a set-rest after set A | Prev: the round before set A's last round (the rest rule). Next: round 1 of set A+1, skipping the set-rest |
+| Prev / Next while paused | Moves to the target and **stays paused** there, except Next on the last round, which completes |
+| Prev / Next when idle or completed | Hidden |
+| Alerts around a jump | None: a jump never beeps or flashes. No countdowns or transitions from skipped time. A repeated round's countdowns and boundary beep again as it plays |
+| Repeat taps | Ignored for 300 ms after a jump, so a fast double tap skips one round |
 
 ---
 
@@ -382,7 +412,8 @@ Contrast must be at least WCAG AA (4.5:1) for all text against `--bg`.
 │        ROUND 3 / 10          │
 │         Deadlifts            │  (EMOM label, if any)
 │                              │
-│  [ HOLD TO RESET ] [ PAUSE ] │  (mode controls; ≥ 64px tall)
+│ [◀ PREV] [ PAUSE ] [NEXT ▶]  │  (mode controls; ≥ 64px tall)
+│ [     HOLD TO RESET      ]   │
 └──────────────────────────────┘  ← safe-area-inset-bottom
 ```
 - The background stays `--bg`. The phase color is applied to the digits, the phase label and the progress bar. Flashes are a full-screen overlay (`position: fixed; inset: 0; pointer-events: none`).
@@ -392,7 +423,7 @@ Contrast must be at least WCAG AA (4.5:1) for all text against `--bg`.
 - Mode controls:
   - Stopwatch: **LAP** (large), **PAUSE/RESUME**, **FINISH**, hold-to-reset.
   - AMRAP: **+1 ROUND** (largest), **−1** (small), **PAUSE/RESUME**, hold-to-reset.
-  - EMOM / Intervals: **PAUSE/RESUME** (large), hold-to-reset.
+  - EMOM / Intervals: **◀ PREV**, **PAUSE/RESUME** (large) and **NEXT ▶** in one row, with hold-to-reset below. In landscape they stack: PAUSE, then PREV | NEXT, then reset. PREV and NEXT have `aria-label` "Previous round" / "Next round". They are hidden when idle or completed, and PREV is disabled (dimmed) during get-ready. After a jump, the screen shows the new round, its label, its phase color and the full interval time at once.
 - Tap targets are at least **64 px** on the running screen and at least **56 px** elsewhere, with ≥ 12 px gaps between adjacent targets.
 
 ### 8.5 Viewport and scroll
@@ -406,8 +437,8 @@ Contrast must be at least WCAG AA (4.5:1) for all text against `--bg`.
 
 ### 8.7 Accessibility
 - Semantic `<button>`s with visible focus rings (keyboard users on desktop).
-- An `aria-live="polite"` region announces **phase changes and completion only**, never every second.
-- Desktop keyboard: `Space` = pause/resume, `L` = lap, `+`/`-` = AMRAP rounds.
+- An `aria-live="polite"` region announces **phase changes, Prev/Next jumps and completion only**, never every second. A jump announces the new round, e.g. "Round 4 of 10" (plus the set when sets > 1 and the EMOM label), even while paused.
+- Desktop keyboard: `Space` = pause/resume, `L` = lap, `+`/`-` = AMRAP rounds, `←` / `→` = Prev / Next round (key auto-repeat ignored).
 
 ---
 
@@ -465,6 +496,15 @@ All engine tests use `FakeClock`, with no real timers and no DOM.
 - Ticks of 400 ms that straddle a countdown point still fire it once.
 - Countdown points don't exist inside segments shorter than 3 s, where they would cross into the previous segment.
 - Pausing just before a countdown point and resuming fires the point once, at the right offset.
+
+**navigation.test.ts** (Prev/Next, §5.5)
+- EMOM 10 × 60 s: Next at 0:25 into round 3 → round 4 with 60 s left, and no countdowns from round 3 fire.
+- Prev in round 3 → round 2 restarts at full time, and its countdowns fire again at the right offsets.
+- Prev in round 1 → round 1 restarts. Prev during get-ready → no change. Next during get-ready → `running`, round 1, full time.
+- Next on the last round → `completed` with no alert, and a later tick never emits `complete`.
+- Intervals 2 sets × 3 rounds: Next from round 3 of set 1 (work or set-rest) → round 1 of set 2. Prev from round 1 of set 2 → round 3 of set 1.
+- Next from a rest → the next round's work. Paused + Next → still paused at full time, and resume has no drift.
+- Stopwatch and AMRAP: both commands return the state unchanged. Every jump is silent (no alert, including the boundary at the target), and no stale alerts follow.
 
 **format.test.ts**: the ceil/floor rules, the hours rollover and no negative output.
 **validate.test.ts / storage.test.ts**: clamping, corrupt JSON, and missing or throwing `localStorage`.

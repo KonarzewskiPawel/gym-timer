@@ -46,3 +46,12 @@ export function uid(prefix: string): string {
 export const EXIT_ICON =
   '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">' +
   '<path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" fill="none"/></svg>';
+
+/** Solid triangles for ◀ PREV / NEXT ▶ (SVG, so no emoji presentation or font fallback). */
+export const PREV_ICON =
+  '<svg class="ctl__icon" viewBox="0 0 10 12" aria-hidden="true" focusable="false">' +
+  '<path d="M0 6L10 0V12Z" fill="currentColor"/></svg>';
+
+export const NEXT_ICON =
+  '<svg class="ctl__icon" viewBox="0 0 10 12" aria-hidden="true" focusable="false">' +
+  '<path d="M10 6L0 0V12Z" fill="currentColor"/></svg>';
