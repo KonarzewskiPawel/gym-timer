@@ -2,7 +2,7 @@ import { formatStopwatch } from '../engine/format';
 import type { Lap, ModeConfig, TimerView } from '../engine/types';
 import { MODE_NAMES } from '../modes/defaults';
 import type { FlashFn } from '../platform/alertOutput';
-import { EXIT_ICON, h, setAttr, setHidden, setText } from './dom';
+import { EXIT_ICON, h, NEXT_ICON, PREV_ICON, setAttr, setHidden, setText } from './dom';
 import { createHoldButton, type HoldButton } from './holdButton';
 import { runningModel, type RunningModel } from './runningModel';
 
@@ -16,6 +16,8 @@ export interface RunningHandlers {
   onLap: () => void;
   onFinish: () => void;
   onRounds: (delta: 1 | -1) => void;
+  onPrev: () => void;
+  onNext: () => void;
 }
 
 export interface RunningScreen {
@@ -36,6 +38,9 @@ interface Controls {
   finish: HTMLButtonElement | null;
   plus: HTMLButtonElement | null;
   minus: HTMLButtonElement | null;
+  /** EMOM / Intervals round navigation. */
+  prev: HTMLButtonElement | null;
+  next: HTMLButtonElement | null;
 }
 
 type ControlsState = 'idle' | 'active' | 'done';
@@ -131,6 +136,8 @@ export function createRunningScreen(handlers: RunningHandlers): RunningScreen {
     let finish: HTMLButtonElement | null = null;
     let plus: HTMLButtonElement | null = null;
     let minus: HTMLButtonElement | null = null;
+    let prev: HTMLButtonElement | null = null;
+    let next: HTMLButtonElement | null = null;
 
     if (config.mode === 'stopwatch') {
       lap = button('Lap', 'ctl--lap');
@@ -144,14 +151,27 @@ export function createRunningScreen(handlers: RunningHandlers): RunningScreen {
       minus = button('−1', 'ctl--minus', 'Remove one round');
       minus.addEventListener('click', () => handlers.onRounds(-1));
     }
+    if (config.mode === 'emom' || config.mode === 'intervals') {
+      // `click` like Pause: on touch screens only a release grants the user activation that
+      // recovering an interrupted audio context needs.
+      prev = button('', 'ctl--nav ctl--prev', 'Previous round');
+      prev.insertAdjacentHTML('afterbegin', PREV_ICON);
+      prev.append(h('span', { text: 'Prev' }));
+      prev.addEventListener('click', handlers.onPrev);
+      next = button('', 'ctl--nav ctl--next', 'Next round');
+      next.append(h('span', { text: 'Next' }));
+      next.insertAdjacentHTML('beforeend', NEXT_ICON);
+      next.addEventListener('click', handlers.onNext);
+    }
 
-    // DOM order is the landscape stacking order; portrait placement uses grid areas.
+    // DOM order is the keyboard tab order (◀ PREV, PAUSE, NEXT ▶ read left to right) and the
+    // landscape stacking order where a mode sets no grid areas; otherwise grid areas place them.
     controlsEl.replaceChildren(
-      ...[start, plus, lap, pause, finish, minus, reset.el].filter(
+      ...[start, plus, lap, prev, pause, next, finish, minus, reset.el].filter(
         (b): b is HTMLButtonElement => b !== null,
       ),
     );
-    return { start, pause, reset, lap, finish, plus, minus };
+    return { start, pause, reset, lap, finish, plus, minus, prev, next };
   }
 
   function renderControls(view: TimerView): void {
@@ -185,6 +205,12 @@ export function createRunningScreen(handlers: RunningHandlers): RunningScreen {
       setHidden(controls.minus, state === 'idle');
       controls.plus.disabled = !begun;
       controls.minus.disabled = !begun || view.amrapRounds === 0;
+    }
+    if (controls.prev && controls.next) {
+      setHidden(controls.prev, !active);
+      setHidden(controls.next, !active);
+      // There is no previous round before the workout begins; Next skips get-ready.
+      controls.prev.disabled = view.phase === 'get-ready';
     }
   }
 

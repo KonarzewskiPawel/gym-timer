@@ -147,3 +147,18 @@ export function announcement(view: TimerView, config: ModeConfig): string {
   }
   return `${parts.join(', ')}.`;
 }
+
+/**
+ * Text for the live region after a Prev/Next jump: the round landed on (as the screen shows it,
+ * with the set when there is more than one, and the EMOM label), or completion.
+ */
+export function jumpAnnouncement(view: TimerView, config: ModeConfig): string {
+  if (view.status === 'completed') return announcement(view, config);
+  if (view.round === undefined || view.totalRounds === undefined) return announcement(view, config);
+  const parts = [`Round ${view.round} of ${view.totalRounds}`];
+  if (view.set !== undefined && view.totalSets !== undefined && view.totalSets > 1) {
+    parts.push(`set ${view.set} of ${view.totalSets}`);
+  }
+  if (view.label) parts.push(view.label);
+  return `${parts.join(', ')}.`;
+}

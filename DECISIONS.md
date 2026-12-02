@@ -55,6 +55,26 @@ Each line is a decision that SPEC.md doesn't settle, with the reason for it.
 - **Font: Barlow Condensed 700, latin subset (OFL, licence in `src/assets/fonts/OFL.txt`).** It is declared as two families on the same file: `font-display: block` for the running clock and `swap` for the UI. The file is fetched once. The subset keeps the `tnum` feature.
 - **Settings types, defaults and validation live in `modes/`.** That keeps them pure and unit-tested. `modes/fields.ts` is the single source of ranges and step grids, and stepping snaps off-grid stored values onto the grid.
 
+## Prev / Next round navigation (EMOM, Intervals)
+
+- **Elapsed workout time is the timeline position, not the wall-clock time spent.** `workoutElapsedMs` stays `offset − getReadyMs`. Next counts the skipped remainder as passed, and Prev rewinds to the start of the target round, so elapsed can go down, and the repeated round counts again as it replays. Completing via Next sets `endOffsetMs` to the timeline end, so the completed screen shows the planned total (e.g. 10:00). This keeps a single source of truth and needs no new state.
+- **No new state fields.** Rounds are worked out from the schedule on each call (every `work` segment starts a round), and the current round comes from the clock offset like every other command. A tap made just after get-ready ends, before the tick notices, therefore acts on round 1.
+- **`lastProcessedOffsetMs = target`, with the half-open `(last, now]` window.** The boundary transition at the target never fires, so the jump stays silent. Points behind the target are never collected, and the points of a rewound round lie ahead of it, so they fire again.
+- **Prev is always "previous round".** There's no music-player rule that first restarts the current round when you're a few seconds in. The rules table is explicit: round N → N−1, and round 1 restarts itself.
+- **Prev from a set-rest** is read as the global round index minus one. That's round R−1 of the same set, the same rule as a rest. With 1 round per set, it's the previous set's round.
+- **Paused during get-ready + Next** moves to round 1 and stays paused (`pausedFrom` becomes `running`), following the "paused stays paused" rule rather than "start round 1 now".
+- **Prev/Next on a timeline that has already ended (before the tick notices) is a no-op,** the same as `pause`. The next tick completes the workout and fires `complete`.
+- **Jumps are silent: no beep and no flash, including Next on the last round (no completion alert).** This is the product owner's call after trying it: per-tap feedback was unwanted. The screen changing at once and the live-region announcement are the confirmation. This replaces the original "one transition alert per jump" rule.
+- **Prev at the very start of round 1 still "restarts" it** (a no-op on screen, silent).
+- **The 300 ms repeat lock is shared by PREV, NEXT and the arrow keys,** and counts from the last jump that actually moved the timer (a disabled Prev doesn't start it). It is measured with the injected clock. Arrow-key auto-repeat is ignored, so holding → skips one round.
+- **PREV/NEXT fire on `click`, like PAUSE, not on `pointerdown`.** On touch screens only a release grants the user activation that `beeper.ensureRunning()` needs, and it is called on every jump tap.
+- **Layout:**
+  - Portrait: `PREV | PAUSE | NEXT` in one row (1 : 1.3 : 1), and hold-to-reset on its own full-width row below.
+  - Landscape: the ~30% column can't fit three labels across, so it stacks PAUSE, then PREV | NEXT, then reset.
+  - The PREV/NEXT labels use a slightly smaller font with tighter letter-spacing so they fit a 320 px wide phone.
+  - The arrows are inline SVG triangles, not ◀/▶ characters, which iOS can render as emoji or as a fallback glyph.
+- **Jump announcements** read "Round 4 of 10.", plus ", set 2 of 2" when sets > 1 and the EMOM label when set. They replace the generic phase announcement for that change, and they are made even while paused. Completion via Next announces "Done. Workout complete." as usual.
+
 ## Noted, not built
 
 - **A "test beep" button in the settings sheet.** It would help set the volume, but it isn't in the spec.

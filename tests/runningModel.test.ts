@@ -5,11 +5,13 @@ import {
   finish,
   lap,
   pause,
+  skipNext,
+  skipPrev,
   start,
   tick,
   view,
 } from '../src/engine/engine';
-import { announcement, runningModel } from '../src/ui/runningModel';
+import { announcement, jumpAnnouncement, runningModel } from '../src/ui/runningModel';
 import { amrap, emom, intervals, stopwatch } from './helpers';
 
 describe('runningModel', () => {
@@ -152,5 +154,39 @@ describe('announcement (phase changes and completion only)', () => {
       'Done. Workout complete.',
     );
     expect(announcement(view(createTimer(e), 0), e)).toBe('');
+  });
+});
+
+describe('jumpAnnouncement (after Prev/Next)', () => {
+  it('names the round landed on, with the EMOM label', () => {
+    const config = emom({ labels: ['Row', 'Bike', 'Run', 'Ski'] });
+    const s = start(createTimer(config), 0);
+    // 145 s is 0:25 into round 3.
+    const next = skipNext(s, 145_000).state;
+    expect(jumpAnnouncement(view(next, 145_000), config)).toBe('Round 4 of 10, Ski.');
+    const prev = skipPrev(pause(s, 145_000), 145_000).state;
+    expect(jumpAnnouncement(view(prev, 145_000), config)).toBe('Round 2 of 10, Bike.');
+  });
+
+  it('adds the set when there is more than one', () => {
+    const multi = intervals({ rounds: 3, sets: 2 });
+    const s = start(createTimer(multi), 0);
+    const crossed = skipNext(s, 70_000).state;
+    expect(jumpAnnouncement(view(crossed, 70_000), multi)).toBe('Round 1 of 3, set 2 of 2.');
+
+    const single = intervals();
+    const one = skipNext(start(createTimer(single), 0), 1_000).state;
+    expect(jumpAnnouncement(view(one, 1_000), single)).toBe('Round 2 of 8.');
+  });
+
+  it('announces completion when Next ends the workout', () => {
+    const config = emom({ rounds: 1 });
+    const done = skipNext(start(createTimer(config), 0), 1_000).state;
+    expect(jumpAnnouncement(view(done, 1_000), config)).toBe('Done. Workout complete.');
+  });
+
+  it('falls back to the phase announcement where there are no rounds', () => {
+    const config = amrap();
+    expect(jumpAnnouncement(view(start(createTimer(config), 0), 100), config)).toBe('Work.');
   });
 });
